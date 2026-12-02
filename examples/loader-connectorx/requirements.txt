@@ -1,0 +1,3 @@
+connectorx>=0.4.6
+pyarrow
+python-dotenv
