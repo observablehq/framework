@@ -1,0 +1,10 @@
+.env
+.venv/
+node_modules/
+dist/
+src/.observablehq/
+__pycache__/
+*.pyc
+data/*.db
+data/*.sqlite
+package-lock.json
