@@ -201,6 +201,7 @@ export function rewriteHtml(
 
   // Wrap <h2 id> etc. elements in <a> tags for linking.
   for (const h of document.querySelectorAll<HTMLHeadingElement>("h1[id], h2[id], h3[id], h4[id]")) {
+    if (h.querySelector("a")) continue; // Avoid nesting anchors.
     const a = document.createElement("a");
     a.className = "observablehq-header-anchor";
     a.href = `#${h.id}`;
