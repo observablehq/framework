@@ -342,7 +342,7 @@ function handleWatch(socket: WebSocket, req: IncomingMessage, configPromise: Pro
       case "change": {
         let page: MarkdownPage;
         try {
-          page = await loaders.loadPage(path, {path, ...config});
+          page = await loaders.loadPage(path, {path, ...config, preview: true});
         } catch (error) {
           console.error(error);
           socket.terminate();
