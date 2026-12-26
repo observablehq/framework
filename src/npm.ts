@@ -3,7 +3,7 @@ import {mkdir, readFile, readdir, writeFile} from "node:fs/promises";
 import {dirname, extname, join} from "node:path/posix";
 import type {CallExpression} from "acorn";
 import {simple} from "acorn-walk";
-import {maxSatisfying, rsort, satisfies, validRange} from "semver";
+import {maxSatisfying, rsort, satisfies, valid, validRange} from "semver";
 import {DUCKDB_WASM_VERSION} from "./duckdb.js";
 import {isEnoent} from "./error.js";
 import {annotatePath} from "./javascript/annotate.js";
@@ -196,16 +196,10 @@ export async function initializeNpmVersionCache(root: string, dir = "_npm"): Pro
     for (const entry of await readdir(cacheDir)) {
       if (entry.startsWith("@")) {
         for (const subentry of await readdir(join(cacheDir, entry))) {
-          const {name, range} = parseNpmSpecifier(`${entry}/${subentry}`);
-          const versions = cache.get(name);
-          if (versions) versions.push(range!);
-          else cache.set(name, [range!]);
+          add(`${entry}/${subentry}`);
         }
       } else {
-        const {name, range} = parseNpmSpecifier(entry);
-        const versions = cache.get(name);
-        if (versions) versions.push(range!);
-        else cache.set(name, [range!]);
+        add(entry);
       }
     }
   } catch (error) {
@@ -215,6 +209,14 @@ export async function initializeNpmVersionCache(root: string, dir = "_npm"): Pro
     cache.set(key, rsort(value));
   }
   return cache;
+
+  function add(specifier: string) {
+    const {name, range} = parseNpmSpecifier(specifier);
+    if (!range || !valid(range)) return;
+    const versions = cache.get(name);
+    if (versions) versions.push(range);
+    else cache.set(name, [range]);
+  }
 }
 
 const npmVersionCaches = new Map<string, Promise<Map<string, string[]>>>();

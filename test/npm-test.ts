@@ -152,19 +152,24 @@ describe("initializeNpmVersionCache(root, dir)", () => {
   const dir = join(root, ".observablehq", "cache", "_npm");
   before(async () => {
     await mkdir(join(dir, "@observablehq", "plot@0.6.11"), {recursive: true});
+    await mkdir(join(dir, "@observablehq", "plot@latest"), {recursive: true});
     await mkdir(join(dir, "@observablehq", "sample-datasets@1.0.1"), {recursive: true});
+    await mkdir(join(dir, "d3@7"), {recursive: true});
+    await mkdir(join(dir, "d3@7.9.0"), {recursive: true});
     await mkdir(join(dir, "d3-dsv@3.0.0"), {recursive: true});
     await mkdir(join(dir, "d3-dsv@3.0.1"), {recursive: true});
     await mkdir(join(dir, "htl@0.3.1"), {recursive: true});
     await mkdir(join(dir, "leaflet@1.9.4"), {recursive: true});
+    await mkdir(join(dir, "unversioned"), {recursive: true});
   });
-  it("reads the contents of the specified _npm cache", async () => {
+  it("reads only concrete versions from the specified _npm cache", async () => {
     const cache = await initializeNpmVersionCache(root);
     assert.deepStrictEqual(
       cache,
       new Map([
         ["@observablehq/plot", ["0.6.11"]],
         ["@observablehq/sample-datasets", ["1.0.1"]],
+        ["d3", ["7.9.0"]],
         ["d3-dsv", ["3.0.1", "3.0.0"]],
         ["htl", ["0.3.1"]],
         ["leaflet", ["1.9.4"]]
