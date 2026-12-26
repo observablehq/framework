@@ -1,5 +1,6 @@
 /* eslint-disable import/no-named-as-default-member */
 import {createHash} from "node:crypto";
+import {stripVTControlCharacters} from "node:util";
 import slugify from "@sindresorhus/slugify";
 import he from "he";
 import MarkdownIt from "markdown-it";
@@ -45,6 +46,7 @@ export interface MarkdownPage {
 }
 
 interface ParseContext {
+  source?: string;
   code: MarkdownCode[];
   startLine: number;
   currentLine: number;
@@ -92,23 +94,21 @@ function getLiveSource(content: string, tag: string, attributes: Record<string, 
     : undefined;
 }
 
-// TODO sourceLine and remap syntax error position; consider showing a code
-// snippet along with the error. Also, consider whether we want to show the
-// file name here.
-//
-// const message = error.message;
-// if (verbose) {
-//   let warning = error.message;
-//   const match = /^(.+)\s\((\d+):(\d+)\)$/.exec(message);
-//   if (match) {
-//     const line = +match[2] + (options?.sourceLine ?? 0);
-//     const column = +match[3] + 1;
-//     warning = `${match[1]} at line ${line}, column ${column}`;
-//   } else if (options?.sourceLine) {
-//     warning = `${message} at line ${options.sourceLine + 1}`;
-//   }
-//   console.error(red(`${error.name}: ${warning}`));
-// }
+function reportSyntaxError(context: ParseContext, error: SyntaxError, code: string, firstLine?: number) {
+  if (!context.source) return;
+  const match = / \((\d+):(\d+)\)$/.exec(error.message);
+  const line = match ? +match[1] : 1;
+  const lines = code.trimEnd().split("\n");
+  const snippet = lines[line - 1] ?? lines.at(-1);
+  const excerpt = snippet && snippet.length > 200 ? snippet.slice(0, 200) + "…" : snippet;
+  // Only untransformed JavaScript fences have a reliable page location.
+  const mapped = match && firstLine !== undefined;
+  const location = mapped ? `:${context.startLine + firstLine + line}:${+match[2] + 1}` : "";
+  const message = mapped ? error.message.slice(0, match.index) : error.message;
+  console.error(
+    stripVTControlCharacters(`${context.source}${location}: SyntaxError: ${message}${excerpt ? `\n  ${excerpt}` : ""}`)
+  );
+}
 
 function makeFenceRenderer(baseRenderer: RenderRule): RenderRule {
   return (tokens, idx, options, context: ParseContext, self) => {
@@ -122,7 +122,6 @@ function makeFenceRenderer(baseRenderer: RenderRule): RenderRule {
       source = isFalse(attributes.run) ? undefined : getLiveSource(token.content, tag, attributes);
       if (source != null) {
         const id = uniqueCodeId(context, source);
-        // TODO const sourceLine = context.startLine + context.currentLine;
         const node = parseJavaScript(source, {path, params});
         context.code.push({id, node, mode: tag === "jsx" || tag === "tsx" ? "jsx" : "block"});
         html += `<div class="observablehq observablehq--block">${
@@ -131,6 +130,7 @@ function makeFenceRenderer(baseRenderer: RenderRule): RenderRule {
       }
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
+      reportSyntaxError(context, error, token.content, tag === "js" && token.map ? token.map[0] + 1 : undefined);
       html += `<div class="observablehq observablehq--block">
   <div class="observablehq--inspect observablehq--error">SyntaxError: ${he.escape(error.message)}</div>
 </div>\n`;
@@ -195,6 +195,7 @@ function makePlaceholderRenderer(): RenderRule {
       return `<observablehq-loading></observablehq-loading><!--:${id}:-->`;
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
+      reportSyntaxError(context, error, token.content);
       return `<span class="observablehq--inspect observablehq--error" style="display: block;">SyntaxError: ${he.escape(
         error.message
       )}</span>`;
@@ -210,6 +211,7 @@ function makeSoftbreakRenderer(baseRenderer: RenderRule): RenderRule {
 }
 
 export interface ParseOptions {
+  preview?: boolean;
   md: MarkdownIt;
   path: string;
   style?: Config["style"];
@@ -247,7 +249,15 @@ export function parseMarkdown(input: string, options: ParseOptions): MarkdownPag
   const {md, path, source = path, params} = options;
   const {content, data} = readFrontMatter(input);
   const code: MarkdownCode[] = [];
-  const context: ParseContext = {code, startLine: 0, currentLine: 0, path, params};
+  const startLine = options.preview ? input.slice(0, input.length - content.length).split("\n").length - 1 : 0;
+  const context: ParseContext = {
+    code,
+    startLine,
+    currentLine: 0,
+    path,
+    params,
+    source: options.preview ? source : undefined
+  };
   const tokens = md.parse(content, context);
   const body = md.renderer.render(tokens, md.options, context); // Note: mutates code!
   const title = data.title !== undefined ? data.title : findTitle(tokens);
