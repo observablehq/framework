@@ -62,6 +62,7 @@
 - [`loader-elasticsearch`](https://observablehq.observablehq.cloud/framework-example-loader-elasticsearch/) - Load data from Elasticsearch
 - [`loader-github`](https://observablehq.observablehq.cloud/framework-example-loader-github/) - Load data from GitHub
 - [`loader-google-analytics`](https://observablehq.observablehq.cloud/framework-example-loader-google-analytics/) - Load data from Google Analytics
+- [`loader-jszip`](./loader-jszip/) - Package a finished CSV export and its receipt with JSZip
 - [`loader-julia-to-txt`](https://observablehq.observablehq.cloud/framework-example-loader-julia-to-txt/) - Generate TXT from Julia
 - [`loader-parquet`](https://observablehq.observablehq.cloud/framework-example-loader-parquet/) - Generat Apache Parquet files
 - [`loader-postgres`](https://observablehq.observablehq.cloud/framework-example-loader-postgres/) - Load data from PostgreSQL
@@ -139,7 +140,6 @@ Here are some technique examples we’d like to see:
   - Brushing
   - Zooming
 - Data loaders
-  - JSZip data loader
   - npm data loader
 - Markdown
   - Inline TeX `$…$`
