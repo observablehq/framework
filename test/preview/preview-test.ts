@@ -1,5 +1,7 @@
 import chai, {assert, expect} from "chai";
 import chaiHttp from "chai-http";
+import {WebSocket} from "ws";
+import {LoaderResolver} from "../../src/loader.js";
 import {preview} from "../../src/preview.js";
 import type {PreviewOptions, PreviewServer} from "../../src/preview.js";
 import {mockJsDelivr} from "../mocks/jsdelivr.js";
@@ -72,5 +74,35 @@ describe("preview server", () => {
     const res = await chai.request(testServerUrl).get("/_file/idontexist.csv");
     expect(res).to.have.status(404);
     expect(res.text).to.have.string("File not found");
+  });
+  it("closes file watchers when the socket closes during hello", async () => {
+    const page = await chai.request(testServerUrl).get("/");
+    const hash = JSON.parse(/open\(\{hash: ("[^"]+")/.exec(page.text)![1]);
+    const watchFiles = LoaderResolver.prototype.watchFiles;
+    let called!: () => void;
+    let release!: () => void;
+    const watching = new Promise<void>((resolve) => (called = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let closed = false;
+    LoaderResolver.prototype.watchFiles = async function (...args) {
+      const watchers = await watchFiles.apply(this, args);
+      const close = watchers.close;
+      watchers.close = () => ((closed = true), close.call(watchers));
+      called();
+      await released; // let the socket close before hello stores the watchers
+      return watchers;
+    };
+    try {
+      const socket = new WebSocket(`ws://${testHostName}:${testPort}/_observablehq`);
+      socket.on("open", () => socket.send(JSON.stringify({type: "hello", path: "/", hash})));
+      await watching;
+      await new Promise((resolve) => (socket.on("close", resolve), socket.close()));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.ok(closed, "file watchers left open after the socket closed");
+    } finally {
+      LoaderResolver.prototype.watchFiles = watchFiles;
+    }
   });
 });
