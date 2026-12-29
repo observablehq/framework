@@ -319,6 +319,7 @@ function handleWatch(socket: WebSocket, req: IncomingMessage, configPromise: Pro
   let loaderWatcher: FSWatcher | null = null;
   let attachmentWatcher: FileWatchers | null = null;
   let emptyTimeout: ReturnType<typeof setTimeout> | null = null;
+  let closed = false;
 
   console.log(faint("socket open"), req.url);
 
@@ -385,7 +386,10 @@ function handleWatch(socket: WebSocket, req: IncomingMessage, configPromise: Pro
           hash: {previous: previousHash, current: hash}
         });
         attachmentWatcher?.close();
-        attachmentWatcher = await loaders.watchFiles(path, getWatchFiles(resolvers), () => watcher("change"));
+        attachmentWatcher = null;
+        const newWatcher = await loaders.watchFiles(path, getWatchFiles(resolvers), () => watcher("change"));
+        if (closed) newWatcher.close(); // the socket closed while waiting
+        else attachmentWatcher = newWatcher;
         break;
       }
     }
@@ -409,7 +413,9 @@ function handleWatch(socket: WebSocket, req: IncomingMessage, configPromise: Pro
     files = getFiles(resolvers);
     tables = getTables(page);
     stylesheets = Array.from(resolvers.stylesheets, resolvers.resolveStylesheet);
-    attachmentWatcher = await loaders.watchFiles(path, getWatchFiles(resolvers), () => watcher("change"));
+    const newWatcher = await loaders.watchFiles(path, getWatchFiles(resolvers), () => watcher("change"));
+    if (closed) return void newWatcher.close(); // the socket closed while waiting
+    attachmentWatcher = newWatcher;
     loaderWatcher = loaders.watchPage(path, (event) => watcher(event));
     if (config.watchPath) configWatcher = watch(config.watchPath, () => send({type: "reload"}));
   }
@@ -435,6 +441,7 @@ function handleWatch(socket: WebSocket, req: IncomingMessage, configPromise: Pro
   });
 
   socket.on("close", () => {
+    closed = true;
     if (attachmentWatcher) {
       attachmentWatcher.close();
       attachmentWatcher = null;
