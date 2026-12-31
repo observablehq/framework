@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import he from "he";
 import MiniSearch from "minisearch";
 import type {Config, SearchResult} from "./config.js";
@@ -6,7 +7,7 @@ import type {Logger, Writer} from "./logger.js";
 import {faint, strikethrough} from "./tty.js";
 
 // Avoid reindexing too often in preview.
-const indexCache = new WeakMap<Config["pages"], {json: string; freshUntil: number}>();
+const indexCache = new WeakMap<Config, {pages: Config["pages"]; json: string; hash: string; freshUntil: number}>();
 const reindexDelay = 10 * 60 * 1000; // 10 minutes
 
 export interface SearchIndexEffects {
@@ -34,14 +35,32 @@ export async function searchIndex(
   paths: Iterable<string> | AsyncIterable<string> = getDefaultSearchPaths(config),
   effects = defaultEffects
 ): Promise<string> {
-  const {pages, search, normalizePath} = config;
+  const {pages, search, normalizePath, loaders} = config;
   if (!search) return "{}";
-  const cached = indexCache.get(pages);
-  if (cached && cached.freshUntil > Date.now()) return cached.json;
+
+  // Explicitly configured pages may retain their identity even when their
+  // Markdown sources change. Include the actual source paths and their hashes.
+  // Materialize paths once, since this may be a single-use async iterable.
+  const sourcePaths: string[] = [];
+  const sourceHash = createHash("sha256");
+  for await (const path of paths) {
+    sourcePaths.push(path);
+    // Resolve the same backing source as loadPage, including parameterized
+    // and generated pages. Loader timestamps also invalidate generated output.
+    const loader = loaders.findPage(path);
+    const info = loader && loaders.getSourceInfo(loader.path);
+    sourceHash.update(
+      JSON.stringify([path, loader?.path, info?.hash, loader?.path.endsWith(".md") ? null : info?.mtimeMs])
+    );
+  }
+  const hash = sourceHash.digest("hex");
+  const cached = indexCache.get(config);
+  if (cached && cached.pages === pages && cached.hash === hash && cached.freshUntil > Date.now()) return cached.json;
 
   // Index the pages
   const index = new MiniSearch<MiniSearchResult>(indexOptions);
-  for await (const result of indexPages(config, paths, effects)) index.add(normalizeResult(result, normalizePath));
+  for await (const result of indexPages(config, sourcePaths, effects))
+    index.add(normalizeResult(result, normalizePath));
   if (search.index) for await (const result of search.index()) index.add(normalizeResult(result, normalizePath));
 
   // Pass the serializable index options to the client.
@@ -57,7 +76,7 @@ export async function searchIndex(
     )
   );
 
-  indexCache.set(pages, {json, freshUntil: Date.now() + reindexDelay});
+  indexCache.set(config, {pages, json, hash, freshUntil: Date.now() + reindexDelay});
   return json;
 }
 
